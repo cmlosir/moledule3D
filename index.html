@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>高中化學：分子結構 3D (含多重鍵顯示)</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #1a1a1a; }
+        
+        /* 搜尋列 */
+        #search-container {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            display: flex;
+            gap: 10px;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 10px;
+            border-radius: 20px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            width: 420px;
+        }
+
+        #mol-input {
+            flex: 1;
+            padding: 10px 15px;
+            border-radius: 12px;
+            border: none;
+            outline: none;
+            background: rgba(255, 255, 255, 0.9);
+            font-size: 16px;
+        }
+
+        #btn-search {
+            background: #4facfe;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 12px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.3s;
+        }
+        #btn-search:hover { background: #00f2fe; }
+        #btn-search:disabled { background: #666; cursor: wait; }
+
+        /* 底部控制按鈕 */
+        #ui-container {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 10px;
+            z-index: 10;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 12px;
+            border-radius: 30px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        button.preset-btn {
+            background: #fff;
+            border: none;
+            padding: 10px 20px;
+            font-size: 16px;
+            font-weight: bold;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: all 0.3s;
+            color: #333;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        button.preset-btn:hover { background: #4facfe; color: white; transform: translateY(-2px); }
+        button.preset-btn.active { background: #00f2fe; color: #000; box-shadow: 0 0 15px #00f2fe; }
+
+        /* 語言切換 */
+        #lang-container {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            display: flex;
+            gap: 10px;
+            z-index: 10;
+        }
+
+        .lang-btn {
+            padding: 8px 16px;
+            font-size: 14px;
+            border-radius: 10px;
+            background: rgba(255,255,255,0.2);
+            color: white;
+            backdrop-filter: blur(5px);
+            border: none;
+            cursor: pointer;
+        }
+        .lang-btn.active { background: #4facfe; color: white; box-shadow: 0 0 10px rgba(79, 172, 254, 0.5); }
+
+        /* 資訊面板 */
+        #info-panel {
+            position: absolute;
+            top: 85px;
+            right: 20px;
+            width: 280px;
+            background: rgba(0, 0, 0, 0.85);
+            color: white;
+            padding: 20px;
+            border-radius: 15px;
+            border-left: 5px solid #4facfe;
+            pointer-events: none;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            max-height: 70vh;
+            overflow-y: auto;
+        }
+
+        h1 { margin: 0 0 10px 0; font-size: 22px; color: #00f2fe; word-wrap: break-word; }
+        p { font-size: 14px; line-height: 1.5; color: #ddd; margin-bottom: 8px; }
+        
+        #error-msg {
+            color: #ff4d4d;
+            font-size: 14px;
+            margin-top: 5px;
+            display: none;
+            position: absolute;
+            top: 100%;
+            left: 0;
+            background: rgba(0,0,0,0.8);
+            padding: 5px 10px;
+            border-radius: 5px;
+        }
+
+        #tooltip {
+            position: absolute;
+            background: rgba(255, 255, 255, 0.95);
+            color: #000;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-weight: bold;
+            font-size: 14px;
+            display: none;
+            pointer-events: none;
+            transform: translate(-50%, -150%);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            z-index: 20;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+
+    <div id="lang-container">
+        <button onclick="setLanguage('zh')" id="lang-zh" class="lang-btn active">繁體中文</button>
+        <button onclick="setLanguage('en')" id="lang-en" class="lang-btn">English</button>
+    </div>
+
+    <div id="search-container">
+        <input type="text" id="mol-input" placeholder="輸入名稱 (例: Ethene, N2)..." onkeydown="if(event.key === 'Enter') searchMolecule()">
+        <button onclick="searchMolecule()" id="btn-search">搜尋</button>
+        <div id="error-msg"></div>
+    </div>
+
+    <div id="info-panel">
+        <h1 id="mol-name">水 (H₂O)</h1>
+        <div id="mol-desc"></div>
+    </div>
+
+    <div id="ui-container">
+        <!-- 增加一些具有多重鍵的例子 -->
+        <button onclick="loadPreset('H2O')" class="preset-btn active" id="btn-H2O">H₂O</button>
+        <button onclick="loadPreset('CO2')" class="preset-btn" id="btn-CO2">CO₂</button>
+        <button onclick="loadPreset('Ethene')" class="preset-btn" id="btn-Ethene">C₂H₄ (乙烯)</button>
+        <button onclick="loadPreset('N2')" class="preset-btn" id="btn-N2">N₂ (氮氣)</button>
+        <button onclick="toggleAutoRotate()" class="preset-btn" id="btn-rotate">⏯</button>
+    </div>
+
+    <div id="tooltip"></div>
+
+    <script>
+        // --- 元素資料 (配色CPK標準) ---
+        const elementData = {
+            1: { symbol: 'H', color: 0xFFFFFF, radius: 0.3, nameZh: "氫", nameEn: "Hydrogen" },
+            6: { symbol: 'C', color: 0x333333, radius: 0.5, nameZh: "碳", nameEn: "Carbon" },
+            7: { symbol: 'N', color: 0x3050F8, radius: 0.5, nameZh: "氮", nameEn: "Nitrogen" },
+            8: { symbol: 'O', color: 0xFF0D0D, radius: 0.5, nameZh: "氧", nameEn: "Oxygen" },
+            9: { symbol: 'F', color: 0x90E050, radius: 0.45, nameZh: "氟", nameEn: "Fluorine" },
+            15: { symbol: 'P', color: 0xFF8000, radius: 0.55, nameZh: "磷", nameEn: "Phosphorus" },
+            16: { symbol: 'S', color: 0xFFFF30, radius: 0.55, nameZh: "硫", nameEn: "Sulfur" },
+            17: { symbol: 'Cl', color: 0x1FF01F, radius: 0.5, nameZh: "氯", nameEn: "Chlorine" },
+            default: { symbol: '?', color: 0xFF00FF, radius: 0.5, nameZh: "未知", nameEn: "Unknown" }
+        };
+
+        const translations = {
+            zh: {
+                pageTitle: "分子結構 3D：支援多重鍵",
+                searchPlaceholder: "輸入分子 (如: Acetylene, Benzene)...",
+                btnSearch: "搜尋",
+                searching: "搜尋中...",
+                errorNotFound: "找不到分子",
+                searchDesc: "來自 PubChem 資料庫。",
+                bondInfo: "鍵級顯示：單鍵(1條)、雙鍵(2條)、參鍵(3條)",
+                btn_H2O: "H₂O (水)",
+                btn_CO2: "CO₂ (二氧化碳)",
+                btn_Ethene: "C₂H₄ (乙烯)",
+                btn_N2: "N₂ (氮氣)"
+            },
+            en: {
+                pageTitle: "3D Molecules: Bonding Types",
+                searchPlaceholder: "Name (e.g., Acetylene)...",
+                btnSearch: "Search",
+                searching: "Searching...",
+                errorNotFound: "Not Found",
+                searchDesc: "From PubChem Database.",
+                bondInfo: "Visuals: Single (1), Double (2), Triple (3)",
+                btn_H2O: "H₂O (Water)",
+                btn_CO2: "CO₂ (Carbon Dioxide)",
+                btn_Ethene: "C₂H₄ (Ethene)",
+                btn_N2: "N₂ (Nitrogen)"
+            }
+        };
+
+        let currentLang = 'zh';
+        let currentMoleculeGroup = new THREE.Group();
+        let clickableObjects = [];
+        let isAutoRotating = false;
+
+        // Three.js Setup
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x222222);
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 2, 8);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        document.body.appendChild(renderer.domElement);
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(5, 10, 7);
+        scene.add(dirLight);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        scene.add(currentMoleculeGroup);
+
+        // --- 核心升級：支援多重鍵 (Single, Double, Triple) ---
+
+        function createBond(p1, p2, order) {
+            // 建立一個群組來容納圓柱體
+            const group = new THREE.Group();
+            
+            const distance = p1.distanceTo(p2);
+            const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+            
+            // 設定參數
+            const bondColor = 0xcccccc;
+            const bondRadius = 0.08; // 圓柱半徑
+            const separation = 0.25; // 多重鍵之間的間距
+
+            // 根據鍵級決定偏移量 (Offset)
+            // 我們將在 Group 內部沿著 X 軸偏移，然後將整個 Group 對齊 p1->p2
+            let offsets = [];
+            
+            // PubChem 回傳 order: 1=單, 2=雙, 3=參, 4=芳香鍵(通常顯示為單或1.5)
+            // 這裡我們簡化處理：1和4顯示為單管，2為雙管，3為三管
+            if (order === 2) {
+                offsets = [separation/2, -separation/2]; // 雙鍵：左右各一
+            } else if (order === 3) {
+                offsets = [separation, 0, -separation];  // 參鍵：左、中、右
+            } else {
+                offsets = [0]; // 單鍵：置中
+            }
+
+            // 建立圓柱體
+            offsets.forEach(xOffset => {
+                const geo = new THREE.CylinderGeometry(bondRadius, bondRadius, distance, 12);
+                const mat = new THREE.MeshStandardMaterial({ color: bondColor, roughness: 0.4 });
+                const cylinder = new THREE.Mesh(geo, mat);
+                
+                // Cylinder 預設是 Y 軸朝上。
+                // 我們將其旋轉 90 度 (X軸)，使其指向 Z 軸方向
+                cylinder.rotation.x = Math.PI / 2;
+                
+                // 套用偏移 (在 Group 局部空間)
+                cylinder.position.x = xOffset;
+                
+                group.add(cylinder);
+            });
+
+            // 定位整個群組
+            group.position.copy(mid);
+            group.lookAt(p2); // 讓 Z 軸指向 p2，這樣內部的 Cylinder (指向Z) 就會對齊
+
+            return group;
+        }
+
+        function createAtom(x, y, z, atomicNumber) {
+            const data = elementData[atomicNumber] || elementData.default;
+            const geo = new THREE.SphereGeometry(data.radius, 32, 32);
+            const mat = new THREE.MeshStandardMaterial({ 
+                color: data.color, 
+                roughness: 0.3, 
+                metalness: 0.1 
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set(x, y, z);
+            mesh.userData = { atomicNumber: atomicNumber }; 
+            return mesh;
+        }
+
+        // --- PubChem API 邏輯 ---
+
+        async function searchMolecule() {
+            const input = document.getElementById('mol-input').value.trim();
+            if (!input) return;
+            const btn = document.getElementById('btn-search');
+            const errorDiv = document.getElementById('error-msg');
+            btn.disabled = true;
+            btn.innerText = translations[currentLang].searching;
+            errorDiv.style.display = 'none';
+
+            try {
+                const cidUrl = `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${input}/cids/JSON`;
+                const cidRes = await fetch(cidUrl);
+                const cidJson = await cidRes.json();
+                if (!cidJson.IdentifierList) throw new Error("NotFound");
+                const cid = cidJson.IdentifierList.CID[0];
+
+                const structUrl = `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/${cid}/record/JSON?record_type=3d&response_type=display`;
+                const structRes = await fetch(structUrl);
+                const structJson = await structRes.json();
+                
+                parseAndRenderPubChem(structJson, input);
+                
+                // 清除預設按鈕 active
+                document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+
+            } catch (err) {
+                console.error(err);
+                errorDiv.innerText = translations[currentLang].errorNotFound;
+                errorDiv.style.display = 'block';
+            } finally {
+                btn.disabled = false;
+                btn.innerText = translations[currentLang].btnSearch;
+            }
+        }
+
+        function parseAndRenderPubChem(json, nameInput) {
+            // 清除舊模型
+            while(currentMoleculeGroup.children.length > 0){ 
+                currentMoleculeGroup.remove(currentMoleculeGroup.children[0]); 
+            }
+            clickableObjects = [];
+
+            const record = json.PC_Compounds[0];
+            const atoms = record.atoms;
+            const coords = record.coords[0].conformers[0];
+            const bonds = record.bonds; // 這裡包含 order 資訊
+
+            const atomPositions = [];
+            let centerX = 0, centerY = 0, centerZ = 0;
+            const count = atoms.element.length;
+
+            // 1. 建立原子
+            for (let i = 0; i < count; i++) {
+                const x = coords.x[i];
+                const y = coords.y[i];
+                const z = coords.z[i];
+                centerX += x; centerY += y; centerZ += z;
+
+                const mesh = createAtom(x, y, z, atoms.element[i]);
+                currentMoleculeGroup.add(mesh);
+                atomPositions.push(new THREE.Vector3(x, y, z));
+                clickableObjects.push(mesh);
+            }
+
+            // 置中
+            centerX /= count; centerY /= count; centerZ /= count;
+            currentMoleculeGroup.position.set(-centerX, -centerY, -centerZ);
+
+            // 2. 建立化學鍵 (傳入 order)
+            if (bonds) {
+                for (let i = 0; i < bonds.aid1.length; i++) {
+                    const idx1 = bonds.aid1[i] - 1;
+                    const idx2 = bonds.aid2[i] - 1;
+                    const order = bonds.order[i]; // 關鍵：取得鍵級 (1, 2, 3)
+                    
+                    if (atomPositions[idx1] && atomPositions[idx2]) {
+                        const bondGroup = createBond(atomPositions[idx1], atomPositions[idx2], order);
+                        currentMoleculeGroup.add(bondGroup);
+                    }
+                }
+            }
+
+            // 更新資訊
+            const t = translations[currentLang];
+            const cid = record.id.id.cid;
+            document.getElementById('mol-name').innerText = `${nameInput} (CID: ${cid})`;
+            document.getElementById('mol-desc').innerHTML = `${t.searchDesc}<br>${t.bondInfo}`;
+        }
+
+        // --- 預設按鈕邏輯 ---
+        const presets = {
+            'H2O': { name: "H2O", labelZh: "水", labelEn: "Water" },
+            'CO2': { name: "CO2", labelZh: "二氧化碳", labelEn: "Carbon Dioxide" },
+            'Ethene': { name: "Ethene", labelZh: "乙烯 (雙鍵範例)", labelEn: "Ethene (Double Bond)" },
+            'N2': { name: "Nitrogen", labelZh: "氮氣 (參鍵範例)", labelEn: "Nitrogen (Triple Bond)" }
+        };
+
+        function loadPreset(key) {
+            const p = presets[key];
+            document.getElementById('mol-input').value = p.name;
+            searchMolecule().then(() => {
+                const t = translations[currentLang];
+                document.getElementById('mol-desc').innerHTML = `${t.manualDesc || t.searchDesc}<br>${t.bondInfo}`;
+                document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+                document.getElementById('btn-'+key).classList.add('active');
+            });
+        }
+
+        // --- UI & Event Listeners ---
+        function setLanguage(lang) {
+            currentLang = lang;
+            const t = translations[lang];
+            
+            document.getElementById('lang-zh').classList.toggle('active', lang === 'zh');
+            document.getElementById('lang-en').classList.toggle('active', lang === 'en');
+            document.title = t.pageTitle;
+            document.getElementById('mol-input').placeholder = t.searchPlaceholder;
+            document.getElementById('btn-search').innerText = t.btnSearch;
+            
+            document.getElementById('btn-H2O').innerText = t.btn_H2O;
+            document.getElementById('btn-CO2').innerText = t.btn_CO2;
+            document.getElementById('btn-Ethene').innerText = t.btn_Ethene;
+            document.getElementById('btn-N2').innerText = t.btn_N2;
+        }
+
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        const tooltip = document.getElementById('tooltip');
+
+        window.addEventListener('mousemove', (event) => {
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+            tooltip.style.left = event.clientX + 'px';
+            tooltip.style.top = event.clientY + 'px';
+
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(clickableObjects);
+
+            if (intersects.length > 0) {
+                document.body.style.cursor = 'pointer';
+                const atomicNum = intersects[0].object.userData.atomicNumber;
+                const data = elementData[atomicNum] || elementData.default;
+                const name = currentLang === 'zh' ? data.nameZh : data.nameEn;
+                tooltip.innerText = `${name} (${data.symbol})`;
+                tooltip.style.display = 'block';
+                intersects[0].object.scale.set(1.2, 1.2, 1.2);
+            } else {
+                document.body.style.cursor = 'default';
+                tooltip.style.display = 'none';
+                clickableObjects.forEach(obj => obj.scale.set(1, 1, 1));
+            }
+        });
+
+        function toggleAutoRotate() {
+            isAutoRotating = !isAutoRotating;
+            controls.autoRotate = isAutoRotating;
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // Start
+        loadPreset('H2O');
+        animate();
+
+    </script>
+</body>
+</html>
